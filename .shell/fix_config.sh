@@ -757,6 +757,40 @@ max_temp: 130
         NEED_REBOOT=1
         cd ${MOD_CONF}
 
+        # Переносим отсутствующие параметры, не перезаписывая SAVE_CONFIG.
+        awk '
+            FNR == 1 { bed = 0 }
+            {
+                line = $0
+                if (FNR != NR) {
+                    lines[FNR] = $0
+                    sub(/^#\*#[[:space:]]*/, "", line)
+                    if ($0 ~ /^\[heater_bed\][[:space:]]*$/) header = FNR
+                }
+                if (line ~ /^[[:space:]]*\[/) bed = (line ~ /^[[:space:]]*\[heater_bed\][[:space:]]*$/)
+                if (bed && line ~ /^[[:space:]]*[[:alnum:]_]+[[:space:]]*[:=]/) {
+                    key = line
+                    sub(/^[[:space:]]*/, "", key)
+                    sub(/[[:space:]]*[:=].*$/, "", key)
+                    key = tolower(key)
+                    if (FNR == NR) {
+                        if (!(key in options)) order[++count] = key
+                        options[key] = line
+                    } else delete options[key]
+                }
+            }
+            END {
+                if (!header) exit 1
+                for (i = 1; i <= FNR; i++) {
+                    print lines[i]
+                    if (i == header)
+                        for (j = 1; j <= count; j++)
+                            if (order[j] in options) print options[order[j]]
+                }
+            }
+        ' "${PRINTER_BASE}" "${PRINTER_CFG}" >"${PRINTER_CFG}.tmp" &&
+            mv "${PRINTER_CFG}.tmp" "${PRINTER_CFG}" || return 1
+
         sed -e '/^\[heater_bed/,/^\[/d' ${PRINTER_BASE} >printer.base.tmp
         diff -u ${PRINTER_BASE} printer.base.tmp | grep -v "printer.base.cfg" |grep "^-" | cut -b 2- >heater_bed.txt
         sed -i '$d' heater_bed.txt
