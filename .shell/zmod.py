@@ -191,7 +191,8 @@ class zmod:
                 raise OSError("Filename not specified")
             filename = self._3mf_path(filename)
             # Не открываем специальные файлы с блокировкой реактора.
-            with os.fdopen(os.open(filename, os.O_RDONLY | os.O_NONBLOCK), 'rb') as source:
+            with open(filename, 'rb', opener=lambda path, flags:
+                      os.open(path, flags | os.O_NONBLOCK)) as source:
                 info = os.fstat(source.fileno())
                 if not stat.S_ISREG(info.st_mode):
                     raise OSError("Not a regular file")
