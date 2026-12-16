@@ -34,6 +34,10 @@ class zmod:
         self.ad5x = config.getboolean('ad5x', False)
         self.c5pro = config.getboolean('c5pro', False)
         self.screen = config.getboolean('screen', True)
+        self.md5_messages = {
+            key: config.get("md5_" + key, "")
+            for key in ("missing", "verified", "mismatch", "deleted", "failed", "unsupported")
+        }
 
         self.gcode = self.printer.lookup_object('gcode')
         gcode_macro = self.printer.load_object(config, 'gcode_macro')
@@ -224,20 +228,37 @@ class zmod:
                         or identity != self._md5_identity(filename, os.stat(filename))):
                     raise OSError("File changed during MD5 check")
             if not expected:
-                gcmd.respond_raw("!! " + (f"Файл {filename} не содержит MD5. Включите MD5 в Orca." if ru else f"File {filename} has no MD5 checksum. Enable it in Orca."))
+                message = self.md5_messages["missing"] or (
+                    "Файл {filename} не содержит MD5. Включите MD5 в Orca." if ru
+                    else "File {filename} has no MD5 checksum. Enable it in Orca.")
+                gcmd.respond_raw("!! " + message.replace("{filename}", filename))
             elif digest.hexdigest().encode('ascii') != expected:
-                error = f"MD5 файла {filename} не совпадает." if ru else f"File {filename} MD5 mismatch."
+                message = self.md5_messages["mismatch"] or (
+                    "MD5 файла {filename} не совпадает." if ru else "File {filename} MD5 mismatch.")
+                error = message.replace("{filename}", filename)
                 if delete:
                     os.unlink(filename)
-                    error += " Файл удалён." if ru else " File deleted."
+                    translated = self.md5_messages["deleted"]
+                    if translated:
+                        error = translated.replace("{filename}", filename)
+                    else:
+                        error += " Файл удалён." if ru else " File deleted."
             else:
-                gcmd.respond_info(f"MD5 файла {filename} совпадает." if ru else f"File {filename} verified successfully. MD5 checksum matches.")
+                message = self.md5_messages["verified"] or (
+                    "MD5 файла {filename} совпадает." if ru
+                    else "File {filename} verified successfully. MD5 checksum matches.")
+                gcmd.respond_info(message.replace("{filename}", filename))
             if unsupported:
                 names = ', '.join(sorted(unsupported))
-                gcmd.respond_raw("!! " + (f"Неподдерживаемые команды: {names}. Проверьте настройки дуг и Z-Hop в Orca." if ru else f"Unsupported commands: {names}. Check arc approximation and Z-Hop settings in Orca."))
+                message = self.md5_messages["unsupported"] or (
+                    "Неподдерживаемые команды: {commands}. Проверьте настройки дуг и Z-Hop в Orca." if ru
+                    else "Unsupported commands: {commands}. Check arc approximation and Z-Hop settings in Orca.")
+                gcmd.respond_raw("!! " + message.replace("{commands}", names))
         except (OSError, ValueError) as exc:
             logging.exception("zmod MD5: %s", filename)
-            error = f"Ошибка проверки MD5: {exc}" if ru else f"MD5 check failed: {exc}"
+            message = self.md5_messages["failed"]
+            error = f"{message} {exc}" if message else (
+                f"Ошибка проверки MD5: {exc}" if ru else f"MD5 check failed: {exc}")
         finally:
             self._throttle_done("MD5")
         if error:
