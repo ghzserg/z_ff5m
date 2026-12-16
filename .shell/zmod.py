@@ -166,6 +166,7 @@ class zmod:
         filename = filename or ''
         if 'unzip/' in filename or '3mf_print/' in filename:
             return
+        self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=0")
         delete = gcmd.get('DELETE', 'False').lower() == 'true'
         ru = self.lang == 'ru'
         error = None
