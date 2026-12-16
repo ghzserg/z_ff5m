@@ -56,8 +56,7 @@ display_off()
         killall helix-watchdog helix-screen helix-splash rivet
         sleep 1
         if [ ${C5PRO} -eq 1 ] && [ -f "${MOD_CONF}/mod_data/filament_colors.backup.json" ]; then
-            filament=$(readlink -f "${FFCONFIG}/filament.json") || return 1
-            mv -f "${MOD_CONF}/mod_data/filament_colors.backup.json" "$filament" || return 1
+            mv -f "${MOD_CONF}/mod_data/filament_colors.backup.json" "${FFCONFIG}/filament.json"
             sync
         fi
         if grep -q "guppy = 1" /opt/config/mod_data/variables.cfg || grep -q "helix = 1" /opt/config/mod_data/variables.cfg || grep -q "rivet = 1" /opt/config/mod_data/variables.cfg; then
