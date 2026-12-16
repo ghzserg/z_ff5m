@@ -181,6 +181,10 @@ class zmod:
         expected = b''
         unsupported = set()
         commands = self.gcode.gcode_handlers
+        # В старом AD5M G17/G18/G19 — макросы, лишь сообщающие об ошибке,
+        # а не реальные обработчики выбора плоскости.
+        if self.printer.lookup_object('gcode_macro _G17', None) is not None:
+            commands = commands.keys() - {"G17", "G18", "G19"}
         self._throttle_reset()
         try:
             if not filename:
