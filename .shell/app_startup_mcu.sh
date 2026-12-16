@@ -13,7 +13,7 @@ if [ ${C5PRO} -eq 1 ]; then
     backup="${MOD_CONF}/mod_data/filament_colors.backup.json"
     pattern='("ex[0-3]_filament_color"[[:space:]]*:[[:space:]]*)(2[4-9]|[3-9][0-9]|[1-9][0-9]{2,})([[:space:]]*[,}]|[[:space:]]*$)'
     if grep -Eq "$pattern" "$filament"; then
-        [ -f "$backup" ] || cp -p "$filament" "$backup" || exit 1
+        [ -f "$backup" ] || cp -p "$filament" "$backup"
         sync
         sed -i -r "s/$pattern/\123\3/g" "$filament"
     fi
