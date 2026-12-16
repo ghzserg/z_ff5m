@@ -36,7 +36,7 @@ class zmod:
         self.screen = config.getboolean('screen', True)
         self.md5_messages = {
             key: config.get("md5_" + key, "")
-            for key in ("missing", "verified", "mismatch", "deleted", "failed", "unsupported")
+            for key in ("started", "cached", "missing", "verified", "mismatch", "deleted", "failed", "unsupported")
         }
 
         self.gcode = self.printer.lookup_object('gcode')
@@ -201,7 +201,14 @@ class zmod:
                     if identity != self._md5_identity(filename, os.stat(filename)):
                         raise OSError("File changed during MD5 check")
                     self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
+                    message = self.md5_messages["cached"] or (
+                        "Проверка MD5 {filename} уже выполнена. Повторная проверка не требуется." if ru
+                        else "MD5 check already completed for {filename}. No repeated check needed.")
+                    gcmd.respond_raw("info " + message.replace("{filename}", filename))
                     return
+                message = self.md5_messages["started"] or (
+                    "Запущена проверка MD5 {filename}" if ru else "Started MD5 check {filename}")
+                gcmd.respond_raw("info " + message.replace("{filename}", filename))
                 for line in iter(lambda: source.readline(UNPACK_CHUNK), b''):
                     continued = len(line) == UNPACK_CHUNK and not line.endswith(b'\n')
                     if b'; MD5' in line:
@@ -252,7 +259,7 @@ class zmod:
                 message = self.md5_messages["verified"] or (
                     "MD5 файла {filename} совпадает." if ru
                     else "File {filename} verified successfully. MD5 checksum matches.")
-                gcmd.respond_info(message.replace("{filename}", filename))
+                gcmd.respond_raw("info " + message.replace("{filename}", filename))
             if unsupported:
                 names = ', '.join(sorted(unsupported))
                 message = self.md5_messages["unsupported"] or (
