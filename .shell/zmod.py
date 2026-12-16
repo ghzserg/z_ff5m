@@ -16,6 +16,7 @@ import re
 POLY_RE = re.compile(r'POLYGON=\[\[(.*?)\]\]')
 NUM_RE = re.compile(r'-?\d+(?:\.\d+)?')
 PLATE_GCODE_RE = re.compile(r'Metadata/plate_(\d+)\.gcode')
+MD5_GCODE_RE = re.compile(rb'^[^\S\n]*(?:N[^\S\n]*\d+[^\S\n]*)?(G(?:17|18|19|2|3))(?![0-9.])', re.M)
 
 # Распаковка 3mf и разбор gcode блокируют реактор Klipper (иначе: MCU shutdown: Timer too close),
 # поэтому после каждых WORK_SLICE секунд работы реактору отдаётся управление (reactor.pause(NOW):
@@ -209,33 +210,54 @@ class zmod:
                 message = self.md5_messages["started"] or (
                     "Запущена проверка MD5 {filename}" if ru else "Started MD5 check {filename}")
                 gcmd.respond_raw("info " + message.replace("{filename}", filename))
-                for line in iter(lambda: source.readline(UNPACK_CHUNK), b''):
-                    continued = len(line) == UNPACK_CHUNK and not line.endswith(b'\n')
-                    if b'; MD5' in line:
-                        if continued:
+                # Обрабатываем обычный G-code блоками, не вызывая Python
+                # и реактор для каждой короткой строки.
+                missing_commands = {"G2", "G3", "G17", "G18", "G19"}.difference(commands)
+                missing_codes = tuple(name.encode('ascii') for name in missing_commands)
+                for block in iter(lambda: source.read(UNPACK_CHUNK), b''):
+                    # Заканчиваем последнюю строку, сохраняя лимит на её длину.
+                    start = block.rfind(b'\n') + 1
+                    if start != len(block):
+                        block += source.readline(UNPACK_CHUNK - (len(block) - start))
+                    start = block.rfind(b'\n') + 1
+                    continued = len(block) - start == UNPACK_CHUNK
+                    marker = block.find(b'; MD5')
+                    hashed = 0
+                    while marker != -1:
+                        # Хешируем непрерывные участки, исключая только строки
+                        # MD5. В обычном блоке это один вызов hashlib.update.
+                        first = block.rfind(b'\n', 0, marker) + 1
+                        last = block.find(b'\n', marker) + 1 or len(block)
+                        if continued and first == start:
                             raise ValueError("Invalid long MD5 line")
+                        line = block[first:last]
                         fields = line.split(b':')
                         if len(fields) > 1:
                             expected = (expected + fields[1].replace(b' ', b'').replace(b'\r', b'').rstrip(b'\n'))[:33]
-                    if not line.startswith(b'; MD5:'):
-                        digest.update(line)
-                    command = line.split(b';', 1)[0].strip().upper()
-                    match = re.match(rb'(?:N\s*\d+\s*)?(G(?:17|18|19|2|3))(?![0-9.])', command)
-                    if match:
-                        name = match.group(1).decode('ascii')
-                        if name not in commands:
-                            unsupported.add(name)
+                        if line.startswith(b'; MD5:'):
+                            digest.update(block[hashed:first])
+                            hashed = last
+                        marker = block.find(b'; MD5', last)
+                    digest.update(block[hashed:])
+                    if missing_codes:
+                        commands_block = block.upper()
+                        if any(code in commands_block for code in missing_codes):
+                            for match in MD5_GCODE_RE.finditer(commands_block):
+                                name = match.group(1).decode('ascii')
+                                if name not in commands:
+                                    unsupported.add(name)
+                            missing_codes = tuple(name.encode('ascii') for name in missing_commands - unsupported)
                     self._throttle()
-                    # Даже повреждённая строка или длинный комментарий не
-                    # должны целиком попадать в RAM Python.
+                    # Длинная строка не накапливается и не превращается
+                    # в несколько команд. Ищем MD5 также на границе блоков.
                     while continued:
-                        tail = line[-4:]
-                        line = source.readline(UNPACK_CHUNK)
-                        if b'; MD5' in tail + line:
+                        tail = block[-4:]
+                        block = source.readline(UNPACK_CHUNK)
+                        if b'; MD5' in tail + block:
                             raise ValueError("Invalid long MD5 line")
-                        digest.update(line)
+                        digest.update(block)
                         self._throttle()
-                        continued = len(line) == UNPACK_CHUNK and not line.endswith(b'\n')
+                        continued = len(block) == UNPACK_CHUNK and not block.endswith(b'\n')
                 if (identity != self._md5_identity(filename, os.fstat(source.fileno()))
                         or identity != self._md5_identity(filename, os.stat(filename))):
                     raise OSError("File changed during MD5 check")
