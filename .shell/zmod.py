@@ -144,6 +144,45 @@ class zmod:
         logging.info("zmod throttle [%s]: %d yields, %.2f s in yields, %.2f s total",
                      label, self._throttle_yields, self._throttle_spent, total)
 
+    def _check_md5(self, filename, delete=False, swap=0):
+        # Проверяем исходные байты файла за один проход.
+        if not filename:
+            return 1
+        if not os.path.isfile(filename):
+            return 2
+        if 'unzip/' in filename or '3mf_print/' in filename:
+            return 5
+        digest = hashlib.md5()
+        expected = b''
+        arcs = False
+        self._throttle_reset()
+        try:
+            with open(filename, 'rb') as source:
+                for line in source:
+                    if b'; MD5' in line:
+                        fields = line.split(b':')
+                        if len(fields) > 1:
+                            expected += fields[1].replace(b' ', b'').replace(b'\r', b'').rstrip(b'\n')
+                    if not line.startswith(b'; MD5:'):
+                        digest.update(line)
+                    if swap and not arcs:
+                        command = line.split(b';', 1)[0].strip().upper()
+                        arcs = bool(re.match(rb'(?:N\s*\d+\s*)?G\s*[23](?![0-9.])', command))
+                    self._throttle()
+            if not expected:
+                return 3
+            if digest.hexdigest().encode('ascii') == expected:
+                return 4 if arcs else 5
+            if delete:
+                os.unlink(filename)
+                return 6
+            return 7
+        except OSError:
+            logging.exception("zmod MD5: %s", filename)
+            return 2
+        finally:
+            self._throttle_done("MD5")
+
     # PLATE
     def cmd_SDCARD_PRINT_FILE_MF(self, gcmd):
         filename = gcmd.get("FILENAME", None)
