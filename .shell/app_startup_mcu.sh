@@ -7,7 +7,10 @@ unset LD_PRELOAD
 
 source /usr/data/zmod/zmod/.shell/0.sh
 
-[ ${C5PRO} -eq 1 ] && source /usr/data/zmod/zmod/.shell/patch_c5pro.sh
+if [ ${C5PRO} -eq 1 ]; then
+    /usr/data/zmod/zmod/.shell/fix_config.sh filament_colors || exit 1
+    source /usr/data/zmod/zmod/.shell/patch_c5pro.sh
+fi
 [ ${AD5X} -eq 1 ]  && source /usr/data/zmod/zmod/.shell/patch_ad5x.sh
 
 CHECH_ARCH=`uname -m`

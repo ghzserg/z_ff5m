@@ -68,6 +68,38 @@ if ! [ -f /usr/data/zmod/zmod/.shell/0.sh ]; then
 fi
 
 source /usr/data/zmod/zmod/.shell/0.sh
+
+# Вызывается до запуска firmwareExe, а не при готовности Klipper.
+if [ "$1" = "filament_colors" ]; then
+    [ ${C5PRO} -eq 1 ] || exit 0
+    filament=$(readlink -f "${FFCONFIG}/filament.json") || exit 1
+    [ -f "$filament" ] || exit 0
+    backup="${MOD_CONF}/mod_data/filament_colors.backup.json"
+    keep_colors=0
+    if grep -q '^display_off[[:space:]]*=[[:space:]]*1[[:space:]]*$' "${MOD_CONF}/mod_data/variables.cfg" &&
+        [ ! -f "${MOD_CONF}/mod/SKIP_ZMOD" ] && [ ! -f "${MOD_CONF}/mod/REMOVE" ] &&
+        [ ! -f "${MOD_CONF}/mod/FULL_REMOVE" ]; then
+        keep_colors=1
+    fi
+
+    # Родная палитра содержит только индексы 0–23.
+    pattern='("ex[0-3]_filament_color"[[:space:]]*:[[:space:]]*)(-[1-9][0-9]*|2[4-9]|[3-9][0-9]|[1-9][0-9]{2,})([[:space:]]*[,}]|[[:space:]]*$)'
+    if grep -Eq "$pattern" "$filament"; then
+        if [ "$keep_colors" -eq 1 ] && [ ! -f "$backup" ]; then
+            cp -p "$filament" "$backup.new" && sync &&
+                mv -f "$backup.new" "$backup" && sync || exit 1
+        fi
+        sed -i -E "s/$pattern/\123\3/g" "$filament" || exit 1
+        sync
+    fi
+
+    # При явном переходе на родной экран прежние цвета не восстанавливаем.
+    if [ "$keep_colors" -eq 0 ] && [ -f "$backup" ]; then
+        rm -f "$backup" && sync || exit 1
+    fi
+    exit 0
+fi
+
 source /usr/data/zmod/zmod/.shell/activate.sh
 mkdir -p /usr/data/zmod/klipper/ /usr/data/zmod/moonraker/ ${MOD_CONF}/mod
 

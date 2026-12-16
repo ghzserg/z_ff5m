@@ -55,6 +55,16 @@ display_off()
         killall -9 firmwareExe
         killall helix-watchdog helix-screen helix-splash rivet
         sleep 1
+        if [ ${C5PRO} -eq 1 ] && [ -f "${MOD_CONF}/mod_data/filament_colors.backup.json" ]; then
+            # Восстанавливаем дополнительные цвета только после остановки родного экрана.
+            if pidof firmwareExe >/dev/null; then
+                echo "Не удалось остановить firmwareExe, цвета не восстановлены"
+                return 1
+            fi
+            filament=$(readlink -f "${FFCONFIG}/filament.json") || return 1
+            mv -f "${MOD_CONF}/mod_data/filament_colors.backup.json" "$filament" || return 1
+            sync
+        fi
         if grep -q "guppy = 1" /opt/config/mod_data/variables.cfg || grep -q "helix = 1" /opt/config/mod_data/variables.cfg || grep -q "rivet = 1" /opt/config/mod_data/variables.cfg; then
             /usr/data/zmod/zmod/.shell/zguppy.sh up
         else
