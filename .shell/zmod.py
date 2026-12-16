@@ -47,6 +47,7 @@ class zmod:
         self.gcode.register_command('_ZMOD_CHECK_PRINT_PREPARED', self.cmd_CHECK_PRINT_PREPARED)
         self.gcode.register_command('_ZMOD_PRINT_PREPARED', self.cmd_PRINT_PREPARED)
         self.gcode.register_command('_ZMOD_CANCEL_PREPARED', self.cmd_CANCEL_PREPARED)
+        self.gcode.register_command('CHECK_MD5', self.cmd_CHECK_MD5)
         self.gcode.register_command('SAVE_SHAPER', self.cmd_SAVE_SHAPER)
         self.gcode.register_command('ZEXCLUDE', self.cmd_ZEXCLUDE)
         self.gcode.register_command('LOAD_ZOFFSET_NATIVE', self.cmd_LOAD_ZOFFSET_NATIVE)
@@ -144,44 +145,61 @@ class zmod:
         logging.info("zmod throttle [%s]: %d yields, %.2f s in yields, %.2f s total",
                      label, self._throttle_yields, self._throttle_spent, total)
 
-    def _check_md5(self, filename, delete=False, swap=0):
-        # Проверяем исходные байты файла за один проход.
-        if not filename:
-            return 1
-        if not os.path.isfile(filename):
-            return 2
+    def cmd_CHECK_MD5(self, gcmd):
+        filename = gcmd.get('FILENAME', None)
+        if filename is None:
+            filename = self.virtual_sdcard.file_path()
+        filename = filename or ''
         if 'unzip/' in filename or '3mf_print/' in filename:
-            return 5
+            return
+        delete = gcmd.get('DELETE', 'False').lower() == 'true'
+        ru = self.lang == 'ru'
+        error = None
         digest = hashlib.md5()
         expected = b''
-        arcs = False
+        unsupported = set()
+        commands = self.gcode.gcode_handlers
         self._throttle_reset()
         try:
+            if not filename:
+                raise OSError("Filename not specified")
+            filename = self._3mf_path(filename)
             with open(filename, 'rb') as source:
                 for line in source:
                     if b'; MD5' in line:
                         fields = line.split(b':')
                         if len(fields) > 1:
-                            expected += fields[1].replace(b' ', b'').replace(b'\r', b'').rstrip(b'\n')
+                            expected = (expected + fields[1].replace(b' ', b'').replace(b'\r', b'').rstrip(b'\n'))[:33]
                     if not line.startswith(b'; MD5:'):
                         digest.update(line)
-                    if swap and not arcs:
-                        command = line.split(b';', 1)[0].strip().upper()
-                        arcs = bool(re.match(rb'(?:N\s*\d+\s*)?G\s*[23](?![0-9.])', command))
+                    command = line.split(b';', 1)[0].strip().upper()
+                    match = re.match(rb'(?:N\s*\d+\s*)?(G(?:17|18|19|2|3))(?![0-9.])', command)
+                    if match:
+                        name = match.group(1).decode('ascii')
+                        if name not in commands:
+                            unsupported.add(name)
                     self._throttle()
             if not expected:
-                return 3
-            if digest.hexdigest().encode('ascii') == expected:
-                return 4 if arcs else 5
-            if delete:
-                os.unlink(filename)
-                return 6
-            return 7
-        except OSError:
+                gcmd.respond_raw("!! " + (f"Файл {filename} не содержит MD5. Включите MD5 в Orca." if ru else f"File {filename} has no MD5 checksum. Enable it in Orca."))
+            elif digest.hexdigest().encode('ascii') != expected:
+                error = f"MD5 файла {filename} не совпадает." if ru else f"File {filename} MD5 mismatch."
+                if delete:
+                    os.unlink(filename)
+                    error += " Файл удалён." if ru else " File deleted."
+            else:
+                gcmd.respond_info(f"MD5 файла {filename} совпадает." if ru else f"File {filename} verified successfully. MD5 checksum matches.")
+            if unsupported:
+                names = ', '.join(sorted(unsupported))
+                gcmd.respond_raw("!! " + (f"Неподдерживаемые команды: {names}. Проверьте настройки дуг и Z-Hop в Orca." if ru else f"Unsupported commands: {names}. Check arc approximation and Z-Hop settings in Orca."))
+        except (OSError, ValueError) as exc:
             logging.exception("zmod MD5: %s", filename)
-            return 2
+            error = f"Ошибка проверки MD5: {exc}" if ru else f"MD5 check failed: {exc}"
         finally:
             self._throttle_done("MD5")
+        if error:
+            gcmd.respond_raw("!! " + error)
+            self.gcode.run_script_from_command("CANCEL_PRINT")
+            raise gcmd.error(error)
 
     # PLATE
     def cmd_SDCARD_PRINT_FILE_MF(self, gcmd):
