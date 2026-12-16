@@ -200,6 +200,7 @@ class zmod:
             gcmd.respond_raw("!! " + error)
             self.gcode.run_script_from_command("CANCEL_PRINT")
             raise gcmd.error(error)
+        self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
 
     # PLATE
     def cmd_SDCARD_PRINT_FILE_MF(self, gcmd):
