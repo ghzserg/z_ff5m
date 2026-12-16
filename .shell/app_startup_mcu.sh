@@ -8,7 +8,30 @@ unset LD_PRELOAD
 source /usr/data/zmod/zmod/.shell/0.sh
 
 if [ ${C5PRO} -eq 1 ]; then
-    /usr/data/zmod/zmod/.shell/fix_config.sh filament_colors || exit 1
+    # До запуска firmwareExe временно ограничиваем индексы родной палитрой.
+    if [ -f "${FFCONFIG}/filament.json" ]; then
+        filament=$(readlink -f "${FFCONFIG}/filament.json") || exit 1
+        backup="${MOD_CONF}/mod_data/filament_colors.backup.json"
+        keep_colors=0
+        if grep -q '^display_off[[:space:]]*=[[:space:]]*1[[:space:]]*$' "${MOD_CONF}/mod_data/variables.cfg" &&
+            [ ! -f "${MOD_CONF}/mod/SKIP_ZMOD" ] && [ ! -f "${MOD_CONF}/mod/REMOVE" ] &&
+            [ ! -f "${MOD_CONF}/mod/FULL_REMOVE" ]; then
+            keep_colors=1
+        fi
+        pattern='("ex[0-3]_filament_color"[[:space:]]*:[[:space:]]*)(-[1-9][0-9]*|2[4-9]|[3-9][0-9]|[1-9][0-9]{2,})([[:space:]]*[,}]|[[:space:]]*$)'
+        if grep -Eq "$pattern" "$filament"; then
+            if [ "$keep_colors" -eq 1 ] && [ ! -f "$backup" ]; then
+                cp -p "$filament" "$backup.new" && sync &&
+                    mv -f "$backup.new" "$backup" && sync || exit 1
+            fi
+            sed -i -r "s/$pattern/\123\3/g" "$filament" || exit 1
+            sync
+        fi
+        # При переходе на родной экран прежние цвета не восстанавливаем.
+        if [ "$keep_colors" -eq 0 ] && [ -f "$backup" ]; then
+            rm -f "$backup" && sync || exit 1
+        fi
+    fi
     source /usr/data/zmod/zmod/.shell/patch_c5pro.sh
 fi
 [ ${AD5X} -eq 1 ]  && source /usr/data/zmod/zmod/.shell/patch_ad5x.sh
