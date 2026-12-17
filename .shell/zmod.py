@@ -62,7 +62,6 @@ class zmod:
         if self.ff5m:
             self.gcode.register_command('T0', lambda gcmd: None)
 
-        self.printer.register_event_handler("virtual_sdcard:reset_file", self._reset_md5)
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
         self.printer.register_event_handler("klippy:shutdown", self._cancel_prepared_print)
         self.printer.register_event_handler("klippy:disconnect", self._cancel_prepared_print)
@@ -75,11 +74,6 @@ class zmod:
         if self.printer.lookup_object('gcode_macro CHECK_MD5', None) is not None:
             self.gcode.register_command('CHECK_MD5', None)
         self.gcode.register_command('CHECK_MD5', self.cmd_CHECK_MD5)
-
-    def _reset_md5(self):
-        # 2 — проверка архива для предыдущего запуска, не для нового файла.
-        if self.printer.lookup_object("save_variables").allVariables.get("check_md5") == 2:
-            self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=0")
 
     def _check_print_idle(self):
         if self.printer.get_state_message()[1] != 'ready':
@@ -327,9 +321,8 @@ class zmod:
                             f"3MF: Moonraker просканировал файл: {filename}" if self.lang == 'ru'
                             else f"3MF: Moonraker finished scanning: {filename}")
                     self._check_print_idle()
-                    self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=0")
                     self.gcode.run_script_from_command(script)
-                    self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=2")
+                    self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
                 except self.printer.command_error as exc:
                     self.gcode.respond_raw(f"!! 3MF: {exc}")
                 finally:
