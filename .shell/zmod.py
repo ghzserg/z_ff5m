@@ -322,11 +322,7 @@ class zmod:
                             else f"3MF: Moonraker finished scanning: {filename}")
                     self._check_print_idle()
                     self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
-                    try:
-                        self.gcode.run_script_from_command(script)
-                    except self.printer.command_error:
-                        self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=0")
-                        raise
+                    self.gcode.run_script_from_command(script)
                 except self.printer.command_error as exc:
                     self.gcode.respond_raw(f"!! 3MF: {exc}")
                 finally:
