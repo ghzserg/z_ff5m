@@ -1011,12 +1011,14 @@ stepper: stepper_x, stepper_y, stepper_z
         echo >> "$PRINTER_BASE"
         NEED_REBOOT=1
     fi
-    # Восстанавливаем порядок include Z-Mod, не меняя порядок остальных конфигураций
-    awk '
+    # Восстанавливаем порядок include Z-Mod после базовой конфигурации
+    awk -v c5="$C5PRO" '
         NF {last = NR}
         {lines[NR] = $0}
         /^[[:space:]]*\[include[[:space:]]/ {
             last_include = NR
+            if (c5 == 1 && /^[[:space:]]*\[include[[:space:]]+printer\.motor\.cfg[[:space:]]*\]/) anchor = NR
+            if (c5 == 0 && /^[[:space:]]*\[include[[:space:]]+printer\.base\.cfg[[:space:]]*\]/) anchor = NR
             if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/klipper(11|13|new)\.cfg[[:space:]]*\]/) rank = 1
             else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/(mod|display_off)\.cfg[[:space:]]*\]/) rank = 2
             else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/(motion_sensor|switch_sensor|switch_sensor_display_off)\.cfg[[:space:]]*\]/) rank = 3
@@ -1029,19 +1031,10 @@ stepper: stepper_x, stepper_y, stepper_z
             }
         }
         END {
-            rank = 1
             for (i=1; i<=last; i++) {
-                if (!managed[i]) print lines[i]
-                else if (managed[i] <= 3) {
-                    while (rank <= 3 && !includes[rank]) rank++
-                    if (rank <= 3) {
-                        printf "%s", includes[rank]
-                        rank++
-                    }
-                }
-                if (i == last_include) {
-                    printf "%s%s", includes[4], includes[5]
-                }
+                if (!managed[i] || (!anchor && managed[i] <= 3)) print lines[i]
+                if (i == anchor) printf "%s%s%s", includes[1], includes[2], includes[3]
+                if (i == last_include) printf "%s%s", includes[4], includes[5]
             }
         }' ${PRINTER_CFG} >${PRINTER_CFG}.save
     if ! diff ${PRINTER_CFG} ${PRINTER_CFG}.save; then
