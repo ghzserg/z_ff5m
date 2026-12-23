@@ -1011,23 +1011,36 @@ stepper: stepper_x, stepper_y, stepper_z
         echo >> "$PRINTER_BASE"
         NEED_REBOOT=1
     fi
-    # Последними подключаем plugins.cfg и user.cfg, чтобы настройки пользователя имели приоритет
+    # Восстанавливаем порядок include Z-Mod, не меняя порядок остальных конфигураций
     awk '
         NF {last = NR}
         {lines[NR] = $0}
         /^[[:space:]]*\[include[[:space:]]/ {
-            previous_include = last_include
             last_include = NR
-            if (/^\[include \.\/mod_data\/plugins\.cfg\]/) plugins = NR
-            if (/^\[include \.\/mod_data\/user\.cfg\]/) user = NR
+            if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/klipper(11|13|new)\.cfg[[:space:]]*\]/) rank = 1
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/(mod|display_off)\.cfg[[:space:]]*\]/) rank = 2
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/(motion_sensor|switch_sensor|switch_sensor_display_off)\.cfg[[:space:]]*\]/) rank = 3
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod_data\/plugins\.cfg[[:space:]]*\]/) rank = 4
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod_data\/user\.cfg[[:space:]]*\]/) rank = 5
+            else rank = 0
+            if (rank) {
+                managed[NR] = rank
+                includes[rank] = includes[rank] $0 "\n"
+            }
         }
         END {
-            reorder = plugins && user && (plugins != previous_include || user != last_include)
+            rank = 1
             for (i=1; i<=last; i++) {
-                if (!reorder || (i != plugins && i != user)) print lines[i]
-                if (reorder && i == last_include) {
-                    print lines[plugins]
-                    print lines[user]
+                if (!managed[i]) print lines[i]
+                else if (managed[i] <= 3) {
+                    while (rank <= 3 && !includes[rank]) rank++
+                    if (rank <= 3) {
+                        printf "%s", includes[rank]
+                        rank++
+                    }
+                }
+                if (i == last_include) {
+                    printf "%s%s", includes[4], includes[5]
                 }
             }
         }' ${PRINTER_CFG} >${PRINTER_CFG}.save
